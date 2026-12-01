@@ -358,10 +358,28 @@ async function main(): Promise<void> {
     log(`v${VERSION} listening on :${PORT} — MCP at ${MCP_PATH}, health at /health `
       + `(${toolCount()} tools, oauth=${OAUTH_ENABLED ? "on" : "off"}${BYOC ? `, edition=byoc, max body ${MAX_BODY_MB} MB` : ""})`);
   });
+  // How long an idle connection stays open. Whatever is in front of this server
+  // must give up on an idle connection first, or it sends a request on one this
+  // server has just closed and the client gets a 502 at random. Google's load
+  // balancer holds a backend connection idle for up to 600 seconds, and Node's
+  // default is 5. Set by the install (CAPTAIN_SERVER_KEEP_ALIVE_SECONDS, 620
+  // when unset in the customer-cloud edition). Elsewhere Node's default stays
+  // unless the variable is set.
+  const keepAliveSetting = Number(process.env.CAPTAIN_SERVER_KEEP_ALIVE_SECONDS);
+  const keepAliveSeconds = keepAliveSetting > 0 ? keepAliveSetting : (BYOC ? 620 : 0);
+  if (keepAliveSeconds > 0) {
+    listener.keepAliveTimeout = keepAliveSeconds * 1000;
+    // Must be longer than keepAliveTimeout, or Node closes the connection first.
+    listener.headersTimeout = (keepAliveSeconds + 5) * 1000;
+  }
   if (BYOC) {
     // The process is PID 1 in its container, where Node installs no default
     // SIGTERM handler: without this a rollout waits out the whole grace period.
     process.on("SIGTERM", () => {
+      // Idle connections are closed at once, so a long keep-alive does not hold
+      // the process open. Requests in flight get to finish.
+      // (Node 18.2 and later have it. On an older Node the 10 second limit below still applies.)
+      (listener as { closeIdleConnections?: () => void }).closeIdleConnections?.();
       listener.close(() => process.exit(0));
       setTimeout(() => process.exit(0), 10_000).unref();
     });

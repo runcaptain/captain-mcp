@@ -327,6 +327,47 @@ test("only a cap_ key is accepted, and the 401 offers no OAuth discovery", async
   }
 });
 
+/** Two GETs of /health on one raw connection, `idleSeconds` apart. Says whether the second was answered on it. */
+async function sameConnectionAfter(server, idleSeconds) {
+  const { port } = new URL(server.url);
+  const socket = net.connect(Number(port), "127.0.0.1");
+  let received = ""; let closed = false;
+  socket.on("data", (d) => { received += d.toString("latin1"); });
+  socket.on("close", () => { closed = true; });
+  await new Promise((resolve, reject) => { socket.once("connect", resolve); socket.once("error", reject); });
+  const ask = () => socket.write("GET /health HTTP/1.1\r\nHost: mcp\r\nConnection: keep-alive\r\n\r\n");
+  const answers = () => (received.match(/HTTP\/1\.1 200/g) ?? []).length;
+  ask();
+  for (let i = 0; i < 50 && answers() < 1; i++) await new Promise((r) => setTimeout(r, 100));
+  assert.equal(answers(), 1, "no answer to the first request");
+  await new Promise((r) => setTimeout(r, idleSeconds * 1000));
+  const closedWhileIdle = closed;
+  if (!closed) ask();
+  for (let i = 0; i < 50 && !closed && answers() < 2; i++) await new Promise((r) => setTimeout(r, 100));
+  socket.destroy();
+  return { closedWhileIdle, answeredTwice: answers() === 2 };
+}
+
+test("an idle connection stays open past Node's 5 seconds here; hosted keeps Node's default", async () => {
+  const here = await sameConnectionAfter(byoc, 6);
+  assert.deepEqual(here, { closedWhileIdle: false, answeredTwice: true });
+  const there = await sameConnectionAfter(hosted, 6);
+  assert.equal(there.closedWhileIdle, true, "hosted no longer closes an idle connection at Node's default");
+});
+
+test("the keep-alive is a setting: CAPTAIN_SERVER_KEEP_ALIVE_SECONDS=2 closes an idle connection at 2 seconds", async () => {
+  const short = await startServer({
+    CAPTAIN_EDITION: "byoc", CAPTAIN_MCP_AUTH_MODE: "api-key", CAPTAIN_API_URL: stub.url,
+    CAPTAIN_SERVER_KEEP_ALIVE_SECONDS: "2",
+  });
+  try {
+    assert.ok(short.up, short.stderr());
+    assert.equal((await sameConnectionAfter(short, 3)).closedWhileIdle, true);
+  } finally {
+    await short.stop();
+  }
+});
+
 test("a cap_ key is passed through to the API, byte for byte, with the organization header", async () => {
   const seen = stub.requests.length;
   const r = await callTool(byoc, "captain_list_collections", {}, { headers: { "X-Organization-ID": "org_stub" } });
