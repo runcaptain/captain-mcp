@@ -1,3 +1,4 @@
+import { isByoc, onApiOrigin } from "./edition.js";
 import { z } from "zod";
 import { createHash } from "node:crypto";
 import type { McpServer } from "@modelcontextprotocol/sdk/server/mcp.js";
@@ -136,7 +137,9 @@ export function registerEvalApiTools(server: McpServer): void {
         version: "v3",
         body: { filename: filename ?? "cases.ndjson", byte_size: body.byteLength, content_type: "application/x-ndjson" },
       });
-      const put = await fetch(minted.upload_url, {
+      // Customer-cloud edition: the upload door is on the API itself, so the
+      // link is followed on the configured API address whatever host it names.
+      const put = await fetch(isByoc() ? onApiOrigin(minted.upload_url) : minted.upload_url, {
         method: "PUT",
         headers: { "Content-Type": "application/x-ndjson", "Content-Length": String(body.byteLength) },
         body,

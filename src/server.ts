@@ -14,10 +14,15 @@ import { registerDocumentTools } from "./documentTools.js";
 import { registerJobTools } from "./jobTools.js";
 import { registerWebhookTools, WEBHOOK_TOOL_NAMES } from "./webhookTools.js";
 import { registerParseTools } from "./parseTools.js";
+import { applyByocEdition, HIDDEN_TOOLS, isByoc, rewordToolList } from "./edition.js";
 
 export const VERSION = "0.9.0";
 /** Actual number of tools registered by buildServer() — verified against the registry. */
 export const TOOL_COUNT = 83;
+/** Tools this process advertises: the customer-cloud edition leaves some out (edition.ts). */
+export function toolCount(): number {
+  return isByoc() ? TOOL_COUNT - Object.keys(HIDDEN_TOOLS).length : TOOL_COUNT;
+}
 
 /**
  * Build a fully-configured MCP server with every Captain tool registered.
@@ -61,7 +66,10 @@ function withEnvironmentArg(server: McpServer): void {
 
 export function buildServer(): McpServer {
   const server = new McpServer({ name: "captain-mcp", version: VERSION });
-  withEnvironmentArg(server);
+  // Customer-cloud edition: API keys only, so no per-call `environment` (an
+  // OAuth-only argument), and only the tools that edition offers.
+  if (isByoc()) applyByocEdition(server);
+  else withEnvironmentArg(server);
   registerCaptainTools(server);
   registerChunkTools(server);
   registerLiveSearchTools(server);
@@ -74,6 +82,7 @@ export function buildServer(): McpServer {
   registerJobTools(server);
   registerWebhookTools(server);
   registerParseTools(server);
+  if (isByoc()) rewordToolList(server);
   return server;
 }
 
@@ -82,7 +91,7 @@ async function main() {
   const transport = new StdioServerTransport();
   await server.connect(transport);
   process.stderr.write(
-    `[captain-mcp] v${VERSION} ready on stdio (${TOOL_COUNT} tools registered)\n`
+    `[captain-mcp] v${VERSION} ready on stdio (${toolCount()} tools registered)\n`
   );
 }
 

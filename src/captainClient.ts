@@ -1,9 +1,14 @@
 import { AsyncLocalStorage } from "node:async_hooks";
+import { byocApiUrl, cutFeatureForPath, installEgressGuard, isByoc, notOfferedMessage } from "./edition.js";
 
 // Host only — the API version (v2/v3) is chosen per call. Overridable via env so
 // the same build can point at staging/dev.
-const CAPTAIN_API_HOST =
-  process.env.CAPTAIN_API_HOST?.replace(/\/+$/, "") || "https://api.runcaptain.com";
+// The customer-cloud edition has no default: it calls the API named in its
+// settings and nothing else (see edition.ts).
+const CAPTAIN_API_HOST = isByoc()
+  ? byocApiUrl()
+  : process.env.CAPTAIN_API_HOST?.replace(/\/+$/, "") || "https://api.runcaptain.com";
+if (isByoc()) installEgressGuard();
 
 export type ApiVersion = "v2" | "v3";
 
@@ -103,6 +108,12 @@ export async function captainFetch(
  * frequently carries its own query string already.
  */
 function buildUrl(config: CaptainConfig, version: ApiVersion, path: string): string {
+  if (isByoc()) {
+    // Second line of defence behind the hidden tools: a path the API refuses
+    // in this edition is refused here, with the API's own sentence.
+    const cut = cutFeatureForPath(`/${version}/${path}`.split("?", 1)[0]);
+    if (cut) throw new Error(notOfferedMessage(cut));
+  }
   const prefix = config.mode === "oauth" ? "/mcp-app" : "";
   const url = new URL(`${CAPTAIN_API_HOST}${prefix}/${version}/${path}`);
   if (config.mode === "oauth") {

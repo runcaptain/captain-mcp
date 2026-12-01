@@ -32,7 +32,8 @@ import {
   mcpAuthMetadataRouter,
 } from "@modelcontextprotocol/sdk/server/auth/router.js";
 import type { OAuthMetadata } from "@modelcontextprotocol/sdk/shared/auth.js";
-import { buildServer, ENVIRONMENTS, VERSION, TOOL_COUNT } from "./server.js";
+import { buildServer, ENVIRONMENTS, VERSION, toolCount } from "./server.js";
+import { isByoc, refusalForCall } from "./edition.js";
 import { runWithConfig, type CaptainConfig } from "./captainClient.js";
 import { CaptainTokenVerifier } from "./auth/tokenVerifier.js";
 
@@ -41,7 +42,10 @@ process.env.CAPTAIN_MCP_ALLOW_LOCAL_FILES = "false";
 
 const PORT = Number(process.env.PORT || 8080);
 const MCP_PATH = "/mcp";
-const OAUTH_ENABLED = process.env.CAPTAIN_OAUTH_ENABLED === "true";
+// Customer-cloud edition (CAPTAIN_EDITION=byoc): API keys only. OAuth is never
+// mounted there, whatever CAPTAIN_OAUTH_ENABLED says. See docs/byoc.md.
+const BYOC = isByoc();
+const OAUTH_ENABLED = !BYOC && process.env.CAPTAIN_OAUTH_ENABLED === "true";
 const ISSUER = (process.env.CAPTAIN_OAUTH_ISSUER || "https://api.captain.dev").replace(/\/+$/, "");
 const JWKS_URL = process.env.CAPTAIN_JWKS_URL || `${ISSUER}/.well-known/jwks.json`;
 // Token `iss` may differ from the discovery origin when the metadata document is
@@ -156,7 +160,53 @@ async function serveMcp(req: Request, res: Response, creds: CaptainConfig): Prom
   }
 }
 
+/**
+ * Customer-cloud edition: one auth mode. A `Bearer cap_*` key is passed through
+ * to the API beside this server; everything else is a 401. No OAuth discovery
+ * routes exist, so they fall through to the 404 below. A call for a tool or an
+ * option this edition does not have is answered here, as a tool error with the
+ * API's own wording, and never reaches the API.
+ */
+function mountByocMcp(app: express.Express): void {
+  app.all(MCP_PATH, (req: Request, res: Response) => {
+    const token = bearerFrom(req);
+    if (!token?.startsWith("cap_")) {
+      res.status(401).json({
+        jsonrpc: "2.0",
+        error: {
+          code: -32001,
+          message: "Missing or invalid API key. Send 'Authorization: Bearer <CAPTAIN_API_KEY>'.",
+        },
+        id: null,
+      });
+      return;
+    }
+    const body = req.body as { id?: unknown; method?: string; params?: { name?: unknown; arguments?: unknown } } | undefined;
+    const calls = Array.isArray(body) ? body : [body];
+    for (const call of calls) {
+      if (call?.method !== "tools/call" || typeof call.params?.name !== "string") continue;
+      const refusal = refusalForCall(call.params.name, call.params.arguments as Record<string, unknown> | undefined);
+      if (!refusal) continue;
+      if (Array.isArray(body)) {
+        res.status(400).json({ jsonrpc: "2.0", error: { code: -32600, message: refusal }, id: null });
+      } else {
+        res.json({ jsonrpc: "2.0", id: call.id ?? null, result: { content: [{ type: "text", text: refusal }], isError: true } });
+      }
+      return;
+    }
+    const org = orgFrom(req);
+    void serveMcp(req, res, {
+      apiKey: token, mode: "legacy",
+      ...(org ? { organizationId: org } : {}),
+    });
+  });
+}
+
 async function main(): Promise<void> {
+  if (BYOC && (process.env.CAPTAIN_MCP_AUTH_MODE || "api-key") !== "api-key") {
+    log("CAPTAIN_MCP_AUTH_MODE must be 'api-key' when CAPTAIN_EDITION=byoc; refusing to start");
+    process.exit(1);
+  }
   const app = express();
   app.set("trust proxy", true);
   app.use(express.json({ limit: "200mb" }));
@@ -173,10 +223,12 @@ async function main(): Promise<void> {
 
   app.get(["/health", "/healthz"], (_req, res) => {
     res.json({ status: "healthy", service: "captain-mcp", version: VERSION,
-               tools: TOOL_COUNT, oauth: OAUTH_ENABLED });
+               tools: toolCount(), oauth: OAUTH_ENABLED, ...(BYOC ? { edition: "byoc" } : {}) });
   });
 
-  if (OAUTH_ENABLED) {
+  if (BYOC) {
+    mountByocMcp(app);
+  } else if (OAUTH_ENABLED) {
     const oauthMetadata = await fetchAsMetadata();
     // Serves /.well-known/oauth-protected-resource/mcp (and mirrors the AS
     // metadata document — a second serving surface for the boot-fetched copy,
@@ -282,10 +334,18 @@ async function main(): Promise<void> {
     if (!res.headersSent) res.status(400).json({ error: "Bad request" });
   });
 
-  app.listen(PORT, () => {
+  const listener = app.listen(PORT, () => {
     log(`v${VERSION} listening on :${PORT} — MCP at ${MCP_PATH}, health at /health `
-      + `(${TOOL_COUNT} tools, oauth=${OAUTH_ENABLED ? "on" : "off"})`);
+      + `(${toolCount()} tools, oauth=${OAUTH_ENABLED ? "on" : "off"}${BYOC ? ", edition=byoc" : ""})`);
   });
+  if (BYOC) {
+    // The process is PID 1 in its container, where Node installs no default
+    // SIGTERM handler: without this a rollout waits out the whole grace period.
+    process.on("SIGTERM", () => {
+      listener.close(() => process.exit(0));
+      setTimeout(() => process.exit(0), 10_000).unref();
+    });
+  }
 }
 
 void main();
