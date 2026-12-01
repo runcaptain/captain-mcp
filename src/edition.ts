@@ -199,6 +199,12 @@ const REWRITES: Array<[string | RegExp, string]> = [
   ["prefer `path` or `input`", "prefer `input`"],
   ["The parse tools upload `path` / `content_base64` themselves", "The parse tools upload `content_base64` themselves"],
   ["Upload one local file (up to 100 MB)", "Upload one file (up to 100 MB)"],
+  // The install reads its Cloud Storage buckets with its own identity (workload
+  // identity): a key file is optional here (KEY_OPTIONAL_TOOLS).
+  ["Requires a GCS service account JSON key with read access.",
+    "Reads the bucket with the install's own identity. A service account JSON key is needed only for a bucket that identity cannot read."],
+  ["Authenticates with a service-account JSON key (roles/storage.objectViewer on the bucket); the key is stored securely and never returned.",
+    "Reads the bucket with the install's own identity (it needs roles/storage.objectViewer on the bucket). A service-account JSON key is optional; when given, it is stored securely and never returned."],
 ];
 
 const HIDDEN_NAMES = Object.keys(HIDDEN_TOOLS).join("|");
@@ -233,6 +239,20 @@ export function editionText(tool: string, text: string): string {
  * skipped and stripped parameters leave the schemas. Call before any
  * register*Tools, and rewordToolList after them.
  */
+/**
+ * Tools whose Cloud Storage key is optional in this edition. The install's API
+ * reads a bucket with its own identity when the request has no key
+ * (POST .../index/gcs* and .../sync/gcs in the API's workload_identity.py), so
+ * requiring one here would refuse a call the API accepts.
+ */
+export const KEY_OPTIONAL_TOOLS: Record<string, string> = {
+  captain_index_gcs: "service_account_json",
+  captain_create_gcs_sync: "service_account_json",
+};
+const KEY_OPTIONAL_DESCRIPTION =
+  "Optional. Left out, the bucket is read with the install's own identity. A Google service account JSON key "
+  + "(stringified), only for a bucket that identity cannot read.";
+
 export function applyByocEdition(server: { registerTool: any }): void {
   const original = server.registerTool.bind(server);
   server.registerTool = (
@@ -242,7 +262,10 @@ export function applyByocEdition(server: { registerTool: any }): void {
   ) => {
     if (HIDDEN_TOOLS[name]) return undefined;
     const dropped = new Set([...Object.keys(STRIPPED_PARAMS), ...(STRIPPED_TOOL_PARAMS[name] ?? [])]);
-    const inputSchema = Object.fromEntries(Object.entries(config.inputSchema ?? {}).filter(([key]) => !dropped.has(key)));
+    const inputSchema: Record<string, any> = Object.fromEntries(
+      Object.entries(config.inputSchema ?? {}).filter(([key]) => !dropped.has(key)));
+    const keyField = KEY_OPTIONAL_TOOLS[name];
+    if (keyField && inputSchema[keyField]) inputSchema[keyField] = inputSchema[keyField].optional().describe(KEY_OPTIONAL_DESCRIPTION);
     return original(name, { ...config, inputSchema }, cb);
   };
 }

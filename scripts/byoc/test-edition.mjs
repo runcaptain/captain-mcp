@@ -327,6 +327,42 @@ test("only a cap_ key is accepted, and the 401 offers no OAuth discovery", async
   }
 });
 
+test("no tool names a hosted address or links to hosted docs", () => {
+  const hostedAddress = /runcaptain\.com|captain\.dev|https?:\/\//i;
+  for (const tool of byocTools) {
+    for (const [where, text] of descriptionsOf(tool)) {
+      assert.ok(!hostedAddress.test(text), `${tool.name} ${where} names an address: ${text}`);
+    }
+  }
+});
+
+test("a Cloud Storage key is optional here and required in hosted, nothing else in those schemas moves", () => {
+  for (const name of ["captain_index_gcs", "captain_create_gcs_sync"]) {
+    const here = byocTools.find((t) => t.name === name);
+    const there = hostedTools.find((t) => t.name === name);
+    assert.ok(here && there, name);
+    assert.ok(there.inputSchema.required.includes("service_account_json"), `${name}: hosted lost the required key`);
+    assert.ok(!here.inputSchema.required.includes("service_account_json"), `${name}: still requires a key here`);
+    assert.deepEqual(here.inputSchema.required, there.inputSchema.required.filter((k) => k !== "service_account_json"));
+    assert.equal(here.inputSchema.properties.service_account_json.type, "string");
+    assert.match(here.inputSchema.properties.service_account_json.description, /install's own identity/);
+  }
+});
+
+test("a Cloud Storage call with no key reaches the API with no key field", async () => {
+  for (const [name, args, path] of [
+    ["captain_index_gcs", { collection: "c", bucket_name: "customer-documents", directory_path: "contracts/" }, "/v2/collections/c/index/gcs/directory"],
+    ["captain_create_gcs_sync", { collection: "c", bucket: "customer-documents" }, "/v2/collections/c/sync/gcs"],
+  ]) {
+    const seen = stub.requests.length;
+    const r = await callTool(byoc, name, args);
+    assert.notEqual(r.message.result?.isError, true, `${name}: ${textOf(r)}`);
+    const sent = stub.requests.slice(seen).find((q) => q.path === path);
+    assert.ok(sent, `${name} did not call ${path}: ${JSON.stringify(stub.requests.slice(seen).map((q) => q.path))}`);
+    assert.ok(!("service_account_json" in (sent.body ?? {})), `${name} sent a key field: ${JSON.stringify(sent.body)}`);
+  }
+});
+
 /** Two GETs of /health on one raw connection, `idleSeconds` apart. Says whether the second was answered on it. */
 async function sameConnectionAfter(server, idleSeconds) {
   const { port } = new URL(server.url);
