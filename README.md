@@ -212,6 +212,12 @@ fetches) or inline base64 `files` instead.
 `/mcp` and a health check at `/health` on `PORT` (default 8080). Run
 `npm run start:http` locally, or deploy the image behind TLS.
 
+## Customer-cloud installs
+
+Inside a customer-cloud install the same image runs beside the API with `CAPTAIN_EDITION=byoc`: API keys only, no
+OAuth, and only the tools that edition offers. The settings, port, health path and routing are in
+[docs/byoc.md](docs/byoc.md).
+
 ## Links
 
 - [Captain API docs](https://docs.runcaptain.com)
