@@ -327,8 +327,9 @@ test("only a cap_ key is accepted, and the 401 offers no OAuth discovery", async
   }
 });
 
-test("no tool names a hosted address or links to hosted docs", () => {
-  const hostedAddress = /runcaptain\.com|captain\.dev|https?:\/\//i;
+test("no tool names a Captain address or links to Captain's hosted docs", () => {
+  // Captain's own hosts only: Azure's account URL shape and "an https:// download link" are not hosted Captain.
+  const hostedAddress = /runcaptain\.com|captain\.dev/i;
   for (const tool of byocTools) {
     for (const [where, text] of descriptionsOf(tool)) {
       assert.ok(!hostedAddress.test(text), `${tool.name} ${where} names an address: ${text}`);
