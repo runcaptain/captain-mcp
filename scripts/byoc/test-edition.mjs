@@ -9,6 +9,7 @@ import { tmpdir } from "node:os";
 import { join, dirname } from "node:path";
 import { fileURLToPath } from "node:url";
 import net from "node:net";
+import http from "node:http";
 import { startStub } from "./stub-api.mjs";
 import {
   CUT_FEATURES, HIDDEN_TOOLS, STRIPPED_PARAMS, STRIPPED_TOOL_PARAMS, cutFeatureForPath, cutWordingFor,
@@ -73,7 +74,7 @@ async function startServer(env, { record = false } = {}) {
     await new Promise((r) => setTimeout(r, 100));
   }
   return {
-    url, up, exited, stderr: () => stderr,
+    url, up, exited, port, pid: child.pid, stderr: () => stderr,
     connections: () => (existsSync(connectionLog) ? readFileSync(connectionLog, "utf8").split("\n").filter(Boolean) : []),
     stop: async () => { child.kill("SIGTERM"); return exited; },
   };
@@ -222,7 +223,7 @@ test("the tool list is exactly the allowed set, and the advertised count matches
   assert.equal(health.tools, byocTools.length);
   assert.equal(health.edition, "byoc");
   assert.equal(health.oauth, false);
-  assert.match(byoc.stderr(), new RegExp(`\\(${ALLOWED.length} tools, oauth=off, edition=byoc\\)`));
+  assert.match(byoc.stderr(), new RegExp(`\\(${ALLOWED.length} tools, oauth=off, edition=byoc, max body 25 MB\\)`));
 });
 
 test("no tool that stays keeps a cut parameter", () => {
@@ -385,6 +386,90 @@ test("control: the connection recorder does see a second host", async () => {
   assert.deepEqual([...new Set(readFileSync(log, "utf8").split("\n").filter(Boolean))], [`127.0.0.1:${trap.port}`]);
   assert.equal(trap.requests.length, 1);
   trap.requests.length = 0;
+});
+
+/**
+ * POST `totalBytes` of filler to /mcp. `declared` sends a Content-Length;
+ * otherwise the body is chunked, with no length. Resolves with the status as
+ * soon as the server answers, and how much had been written by then.
+ */
+function upload(server, totalBytes, { declared }) {
+  return new Promise((resolve, reject) => {
+    const chunk = Buffer.alloc(1024 * 1024, 0x20);
+    let sent = 0; let done = false;
+    const req = http.request({
+      host: "127.0.0.1", port: server.port, path: "/mcp", method: "POST",
+      headers: {
+        "Content-Type": "application/json", Accept: "application/json, text/event-stream",
+        Authorization: `Bearer ${KEY}`, ...(declared ? { "Content-Length": String(totalBytes) } : {}),
+      },
+    });
+    req.on("response", (res) => {
+      let text = "";
+      res.on("data", (d) => { text += d; });
+      res.on("end", () => { done = true; resolve({ status: res.statusCode, text, sent }); req.destroy(); });
+    });
+    req.on("error", (e) => { if (!done) reject(e); }); // a reset after the answer is expected
+    const pump = () => {
+      while (!done && sent < totalBytes) {
+        sent += chunk.length;
+        if (!req.write(chunk)) return void req.once("drain", pump);
+      }
+      if (!done) req.end();
+    };
+    pump();
+  });
+}
+
+/** Peak resident memory of a process since it started, in MB (Linux). */
+const peakRssMb = (pid) => Number(/VmHWM:\s+(\d+) kB/.exec(readFileSync(`/proc/${pid}/status`, "utf8"))[1]) / 1024;
+
+test("a body over the limit is refused with 413: declared length, and chunked with memory flat", async () => {
+  const MB = 1024 * 1024;
+  const seen = stub.requests.length;
+
+  // Under the limit: a 20 MB call goes through to the API.
+  const ok = await callTool(byoc, "captain_index_text", { collection: "c", text: "n".repeat(20 * MB) });
+  assert.notEqual(ok.message.result.isError, true, textOf(ok).slice(0, 200));
+  assert.ok(stub.requests.at(-1).bytes > 20 * MB);
+  assert.equal(stub.requests.length, seen + 1);
+
+  // A fresh server, so its peak memory is the refusals' and nothing else's.
+  const fresh = await startServer({ CAPTAIN_EDITION: "byoc", CAPTAIN_API_URL: stub.url });
+  assert.ok(fresh.up, fresh.stderr());
+
+  // Declared length over the limit: refused on the header.
+  const declared = await upload(fresh, 26 * MB, { declared: true });
+  assert.equal(declared.status, 413);
+  assert.match(declared.text, /larger than the 25 MB limit/);
+
+  // No declared length: 300 MB offered, cut off at the limit.
+  const chunked = await upload(fresh, 300 * MB, { declared: false });
+  assert.equal(chunked.status, 413);
+  assert.match(chunked.text, /larger than the 25 MB limit/);
+  const peak = peakRssMb(fresh.pid);
+  console.log(`BODY LIMIT: chunked upload answered 413 after ${Math.round(chunked.sent / MB)} MB of 300 MB written; `
+    + `server peak memory ${Math.round(peak)} MB`);
+  // Bound: peak memory stays under 200 MB, well inside the container's 512 Mi.
+  // Holding the 300 MB upload would break it.
+  assert.ok(peak < 200, `peak memory ${peak} MB`);
+  assert.equal(stub.requests.length, seen + 1, "a refused body reached the API");
+
+  // The server is still serving.
+  assert.equal((await rpc(fresh, "tools/list")).status, 200);
+  await fresh.stop();
+});
+
+test("the limit is a setting; hosted keeps 200 MB and its old answer", async () => {
+  const small = await startServer({ CAPTAIN_EDITION: "byoc", CAPTAIN_API_URL: stub.url, CAPTAIN_MCP_MAX_BODY_MB: "1" });
+  const r = await upload(small, 2 * 1024 * 1024, { declared: true });
+  assert.equal(r.status, 413);
+  assert.match(r.text, /larger than the 1 MB limit/);
+  await small.stop();
+  // Hosted, setting absent: a 26 MB body is read in full (it then fails as JSON), never a 413.
+  const h = await upload(hosted, 26 * 1024 * 1024, { declared: true });
+  assert.notEqual(h.status, 413);
+  assert.equal(h.sent, 26 * 1024 * 1024);
 });
 
 test("it refuses to start without an API address, or in any other auth mode", async () => {

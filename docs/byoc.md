@@ -30,6 +30,7 @@ Every environment variable the server reads in this edition. None is a secret.
 | `CAPTAIN_API_URL` | yes | for example `http://localhost:8000` | Base address of the API container or the API service, without `/v2`. `CAPTAIN_API_HOST` is read when this is unset. |
 | `PORT` | no | default `8080` | Port the server listens on. The chart sets `8787`. |
 | `CAPTAIN_MCP_AUTH_MODE` | no | `api-key` | The only mode there is. Any other value stops the server at start, so a wrong setting is seen at once. |
+| `CAPTAIN_MCP_MAX_BODY_MB` | no | default `25` | Largest request body, in megabytes. See "Request size" below. |
 | `NODE_ENV` | no | `production` | Set in the image. |
 
 Not read in this edition, and safe to leave out: `CAPTAIN_OAUTH_ENABLED`, `CAPTAIN_OAUTH_ISSUER`,
@@ -76,8 +77,16 @@ securityContext:
   capabilities: {drop: [ALL]}
 ```
 
-Memory: 512 Mi is enough for ordinary calls. A request body may be up to 200 MB (inline files), and the server
-holds it in memory. Cap the body size at the ingress, or raise the limit, if large inline uploads are expected.
+### Request size
+
+The server refuses a request body over `CAPTAIN_MCP_MAX_BODY_MB` megabytes (default 25 in this edition) with HTTP
+413 and a message naming the limit. It does not depend on anything in front of it to do this. A request that
+declares a larger length is refused before any of it is read. A request with no declared length (chunked) is cut
+off when it reaches the limit, and the connection is closed. The server never holds more than the limit of one
+request in memory, so the default fits a 512 Mi container. Raise the memory limit along with the setting: allow
+about four times the body size per request in flight.
+
+The hosted server keeps its 200 MB limit when the setting is absent.
 
 ## Routing
 

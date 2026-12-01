@@ -72,6 +72,14 @@ function publicUrlFor(req: Request): string {
   return (h && PUBLIC_URL_BY_HOST.get(h)) || PUBLIC_MCP_URL;
 }
 
+// Largest request body accepted, in megabytes. Hosted default: 200, as always.
+// Customer-cloud default: 25, because nothing in front of the server there is
+// sure to cap a request and the container's memory is small. The limit holds
+// for a declared length and for a body streamed with no length (see below).
+const BODY_LIMIT_SET = Number(process.env.CAPTAIN_MCP_MAX_BODY_MB) > 0;
+const MAX_BODY_MB = BODY_LIMIT_SET ? Number(process.env.CAPTAIN_MCP_MAX_BODY_MB) : (BYOC ? 25 : 200);
+const MAX_BODY_BYTES = Math.floor(MAX_BODY_MB * 1024 * 1024);
+
 const log = (msg: string) => process.stderr.write(`[captain-mcp-http] ${msg}\n`);
 
 /** Hardcoded AS-metadata fallback: an API blip must never block boot. */
@@ -209,7 +217,7 @@ async function main(): Promise<void> {
   }
   const app = express();
   app.set("trust proxy", true);
-  app.use(express.json({ limit: "200mb" }));
+  app.use(express.json({ limit: MAX_BODY_BYTES }));
 
   app.use(cors({
     origin: true,
@@ -329,14 +337,26 @@ async function main(): Promise<void> {
 
   // Express 5 catch-all error handler (json body-parse failures and any
   // middleware throw land here).
-  app.use((err: any, _req: Request, res: Response, _next: NextFunction) => {
+  app.use((err: any, req: Request, res: Response, _next: NextFunction) => {
     log(`middleware error: ${err?.message || err}`);
+    if (err?.type === "entity.too.large" && (BYOC || BODY_LIMIT_SET) && !res.headersSent) {
+      // The body parser stopped at the limit: on the declared length before
+      // reading anything, or mid-stream for a body with no length, holding at
+      // most the limit in memory. Answer, then stop taking the rest: what
+      // still arrives is discarded unread-into-memory, and the connection is
+      // closed shortly after so an endless upload cannot hold it open.
+      res.set("Connection", "close");
+      res.status(413).json({ error: `Request body is larger than the ${MAX_BODY_MB} MB limit of this server.` });
+      req.resume();
+      setTimeout(() => req.socket?.destroy(), 2000).unref();
+      return;
+    }
     if (!res.headersSent) res.status(400).json({ error: "Bad request" });
   });
 
   const listener = app.listen(PORT, () => {
     log(`v${VERSION} listening on :${PORT} — MCP at ${MCP_PATH}, health at /health `
-      + `(${toolCount()} tools, oauth=${OAUTH_ENABLED ? "on" : "off"}${BYOC ? ", edition=byoc" : ""})`);
+      + `(${toolCount()} tools, oauth=${OAUTH_ENABLED ? "on" : "off"}${BYOC ? `, edition=byoc, max body ${MAX_BODY_MB} MB` : ""})`);
   });
   if (BYOC) {
     // The process is PID 1 in its container, where Node installs no default
