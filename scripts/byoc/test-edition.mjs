@@ -295,12 +295,12 @@ test("a cut option is refused, not dropped; switched off it goes through without
   assert.equal(stub.requests.length, seen, "a refused call reached the API");
 
   seen = stub.requests.length;
-  const ok = await callTool(byoc, "captain_index_s3", { ...base, mask_pii: false });
+  const ok = await callTool(byoc, "captain_index_text", { collection: "c", text: "a made-up note", mask_pii: false });
   assert.notEqual(ok.message.result.isError, true, textOf(ok));
   assert.equal(stub.requests.length, seen + 1);
   const sent = stub.requests.at(-1);
-  assert.match(sent.path, /^\/v2\/collections\/[^/]+\/index\/s3/);
-  assert.ok(!("mask_pii" in sent.body));
+  assert.equal(sent.path, "/v2/collections/c/index/text");
+  assert.deepEqual(sent.body, { content: "a made-up note" });
 });
 
 test("OAuth routes do not exist, even with hosted OAuth settings present", async () => {

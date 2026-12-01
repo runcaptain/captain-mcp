@@ -40,7 +40,7 @@ export function startStub(port = 0, host = "127.0.0.1") {
         });
       }
       if (url.pathname === "/v2/collections" && req.method === "GET") {
-        return send(200, { collections: [{ name: "stub-collection", environment: "development" }] });
+        return send(200, { collections: [{ collection_name: "stub-collection", collection_id: "col_stub", document_count: 0 }] });
       }
       // `status: completed` ends any poll loop at once.
       send(200, { status: "completed", job_id: "job_stub", results: [], items: [], data: [] });
