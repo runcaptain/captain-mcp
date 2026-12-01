@@ -18,10 +18,27 @@
  * pins the copy).
  */
 
+import { readFileSync } from "node:fs";
+
 export const BYOC = "byoc";
 export const HOSTED = "hosted";
 
+/**
+ * The edition written into the image (an EDITION file beside dist/, made by the
+ * Dockerfile's `byoc` target). It wins over the environment, so the
+ * customer-cloud image cannot be switched back to the hosted server, and to
+ * Captain's public API, by a setting.
+ */
+const BAKED_EDITION = (() => {
+  try {
+    return readFileSync(new URL("../EDITION", import.meta.url), "utf8").trim().toLowerCase();
+  } catch {
+    return "";
+  }
+})();
+
 export function edition(): typeof BYOC | typeof HOSTED {
+  if (BAKED_EDITION === BYOC) return BYOC;
   return (process.env.CAPTAIN_EDITION || "").trim().toLowerCase() === BYOC ? BYOC : HOSTED;
 }
 

@@ -21,7 +21,9 @@ cleanup() {
 trap cleanup EXIT
 cleanup
 
-docker build --platform linux/amd64 "${BASE_ARGS[@]}" -t "$IMAGE" .
+docker build --platform linux/amd64 "${BASE_ARGS[@]}" --target byoc -t "$IMAGE" .
+# The default target is still the hosted server, unchanged.
+docker build --platform linux/amd64 "${BASE_ARGS[@]}" -t captain-mcp:hosted-test . >/dev/null
 
 arch=$(docker image inspect "$IMAGE" --format '{{.Os}}/{{.Architecture}}')
 user=$(docker image inspect "$IMAGE" --format '{{.Config.User}}')
@@ -33,10 +35,20 @@ if docker history --no-trunc "$IMAGE" | grep -Ei 'secret|token|api[_-]?key|passw
 fi
 
 # No API address: the server must refuse to start instead of calling a default.
-if docker run --rm -e CAPTAIN_EDITION=byoc "$IMAGE" >/tmp/no-url.log 2>&1; then
-  echo "started without CAPTAIN_API_URL"; exit 1
+# The edition is in the image: no setting is needed, and none can turn it off.
+for edition_env in "" "-e CAPTAIN_EDITION=hosted" "-e CAPTAIN_EDITION="; do
+  # shellcheck disable=SC2086
+  if timeout 20 docker run --rm $edition_env "$IMAGE" >/tmp/no-url.log 2>&1; then
+    echo "started without CAPTAIN_API_URL (${edition_env:-no edition setting})"; exit 1
+  fi
+  grep -q "CAPTAIN_API_URL is required" /tmp/no-url.log \
+    || { echo "did not say why it stopped (${edition_env:-no edition setting})"; cat /tmp/no-url.log; exit 1; }
+done
+echo "REFUSES without CAPTAIN_API_URL, whatever CAPTAIN_EDITION says"
+# The hosted image carries no edition file.
+if docker run --rm --entrypoint sh captain-mcp:hosted-test -c 'test -e /app/EDITION'; then
+  echo "the hosted image carries the customer-cloud edition file"; exit 1
 fi
-grep -q "CAPTAIN_API_URL is required" /tmp/no-url.log
 
 docker network create --internal "$NET" >/dev/null
 docker run -d --name mcp-stub --network "$NET" --network-alias stub \

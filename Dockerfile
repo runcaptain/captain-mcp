@@ -9,9 +9,11 @@ RUN npm ci
 COPY tsconfig.json ./
 COPY src ./src
 RUN npm run build
+# Marks the customer-cloud image (copied only by the `byoc` target below).
+RUN echo byoc > /app/EDITION.byoc
 
-# ---- runtime stage ----
-FROM ${NODE_IMAGE} AS runtime
+# ---- shared runtime ----
+FROM ${NODE_IMAGE} AS runtime-base
 WORKDIR /app
 ENV NODE_ENV=production
 # Hosted server never touches the caller's local disk.
@@ -29,5 +31,16 @@ USER 1000:1000
 
 EXPOSE 8080
 # Streamable-HTTP MCP endpoint at /mcp, health at /health. PORT sets the port.
-# Customer-cloud installs set CAPTAIN_EDITION=byoc: see docs/byoc.md.
 CMD ["node", "dist/httpServer.js"]
+
+# ---- customer-cloud edition: docker build --target byoc ----
+# The edition is part of the image, not a setting a chart could leave out: this
+# image never runs as the hosted server, so it never falls back to Captain's
+# public API. It refuses to start until CAPTAIN_API_URL names the install's API
+# (see docs/byoc.md).
+FROM runtime-base AS byoc
+COPY --from=build /app/EDITION.byoc ./EDITION
+ENV CAPTAIN_EDITION=byoc
+
+# ---- hosted (the default target, last so a plain build gets it) ----
+FROM runtime-base AS runtime

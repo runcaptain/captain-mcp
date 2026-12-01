@@ -19,6 +19,14 @@ hosted one does.
 - **A shorter tool list.** Tools for features the edition does not offer are not registered. The count on `/health`
   and in the start-up log is the real one (68 of the hosted 83).
 - **No model access**, as in the hosted server: every tool is a call to the Captain API.
+- **No hosted links.** No tool description names a Captain address or documentation page. The wizard, which reads
+  Captain's public documentation, is one of the tools left out.
+- **Cloud Storage without a key file.** `service_account_json` is optional on `captain_index_gcs` and
+  `captain_create_gcs_sync`. Left out, the install's API reads the bucket with its own identity. Every other
+  name and schema is the hosted one.
+- **Idle connections stay open 620 seconds** (`CAPTAIN_SERVER_KEEP_ALIVE_SECONDS`), longer than Google's load
+  balancer keeps an idle backend connection (600). Node's default of 5 seconds made the load balancer send requests
+  on connections this server had just closed, and the caller got a 502. Hosted keeps Node's default.
 
 ## Settings
 
@@ -31,6 +39,7 @@ Every environment variable the server reads in this edition. None is a secret.
 | `PORT` | no | default `8080` | Port the server listens on. The chart sets `8787`. |
 | `CAPTAIN_MCP_AUTH_MODE` | no | `api-key` | The only mode there is. Any other value stops the server at start, so a wrong setting is seen at once. |
 | `CAPTAIN_MCP_MAX_BODY_MB` | no | default `25` | Largest request body, in megabytes. See "Request size" below. |
+| `CAPTAIN_SERVER_KEEP_ALIVE_SECONDS` | no | default `620` | How long an idle connection stays open. Keep it above the load balancer's idle limit (600 on Google). |
 | `NODE_ENV` | no | `production` | Set in the image. |
 
 Not read in this edition, and safe to leave out: `CAPTAIN_OAUTH_ENABLED`, `CAPTAIN_OAUTH_ISSUER`,
@@ -118,8 +127,12 @@ A client connects with:
 ## Building the image
 
 ```bash
-docker build --platform linux/amd64 -t captain-mcp:<version> .
+docker build --platform linux/amd64 --target byoc -t captain-mcp:<version> .
 ```
+
+The `byoc` target writes the edition into the image (an `EDITION` file beside `dist/`). The server reads that file
+before any setting, so this image always runs as this edition and never as the hosted server, whatever
+`CAPTAIN_EDITION` says. Without `--target` the build is the hosted server, unchanged.
 
 The build needs no secret and no build argument. To take the base image from a mirror, pass
 `--build-arg NODE_IMAGE=<registry>/node:22-slim`.
