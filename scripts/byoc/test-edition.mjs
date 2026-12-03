@@ -24,7 +24,7 @@ const KEY = "cap_dev_stub_key_0123456789";
 // this list on purpose.
 const ALLOWED = `
 captain_batch_chunk_metadata captain_batch_chunk_relations captain_batch_document_metadata captain_cancel_job
-captain_cancel_parse_job captain_change_environment captain_create_asset_urls captain_create_azure_sync
+captain_cancel_parse_job captain_change_environment captain_copy_collection captain_create_asset_urls captain_create_azure_sync
 captain_create_backblaze_sync captain_create_chunk_relation captain_create_collection captain_create_eval_upload
 captain_create_gcs_sync captain_create_r2_sync captain_create_s3_sync captain_create_supabase_sync
 captain_delete_chunk_metadata captain_delete_chunk_relation captain_delete_collection captain_delete_document
@@ -42,7 +42,7 @@ captain_validate_sync captain_wipe_documents`.trim().split(/\s+/).sort();
 const HIDDEN = `
 captain_index_youtube captain_index_instagram captain_index_tiktok captain_index_url captain_index_gdrive
 captain_index_sharepoint captain_index_onedrive captain_index_dropbox captain_index_confluence
-captain_copy_collection captain_get_pii_report captain_delete_pii_report captain_webhook_setup
+captain_get_pii_report captain_delete_pii_report captain_webhook_setup
 captain_webhook_events captain_wizard`.trim().split(/\s+/).sort();
 
 const HOSTED_TOOL_COUNT = 83;
@@ -198,7 +198,7 @@ test("the copy of the API's cut list is the one this test pins", () => {
   assert.deepEqual(CUT_FEATURES, {
     pii_masking: "PII masking", audio_video: "Audio and video indexing", youtube: "YouTube sources",
     social_video: "Social video sources", web_pages: "Web page sources", connectors: "Sign-in connector sources",
-    webhooks: "Webhooks", copy_collection: "Copy collection", query_translation: "Query translation",
+    webhooks: "Webhooks", query_translation: "Query translation",
     billing: "Billing and plans", side_products: "This API",
   });
   assert.deepEqual(Object.keys(HIDDEN_TOOLS).sort(), HIDDEN);
@@ -208,7 +208,7 @@ test("the copy of the API's cut list is the one this test pins", () => {
     ["/v2/collections/c/index/instagram", "social_video"], ["/v2/collections/c/index/url", "web_pages"],
     ["/v2/collections/c/index/gdrive/file", "connectors"], ["/v2/collections/c/index/sharepoint", "connectors"],
     ["/v2/collections/c/index/onedrive/directory", "connectors"], ["/v2/collections/c/index/dropbox", "connectors"],
-    ["/v2/collections/c/index/confluence/space", "connectors"], ["/v2/collections/c/copy", "copy_collection"],
+    ["/v2/collections/c/index/confluence/space", "connectors"], ["/v2/collections/c/copy", null],
     ["/v2/jobs/j/pii", "pii_masking"], ["/v2/webhooks/endpoints", "webhooks"],
     ["/v2/collections/c/index/s3", null], ["/v2/collections/c/index/gcs/file", null], ["/v2/syncs/s/webhooks", null],
     ["/v3/collections/c/query", null], ["/v2/jobs/j", null], ["/v3/parse/documents", null],

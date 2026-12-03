@@ -147,7 +147,6 @@ The edition has every hosted tool except these 15:
 | Social video sources | `captain_index_instagram`, `captain_index_tiktok` |
 | Web page sources | `captain_index_url` |
 | Sign-in connector sources | `captain_index_gdrive`, `captain_index_sharepoint`, `captain_index_onedrive`, `captain_index_dropbox`, `captain_index_confluence` |
-| Copy collection | `captain_copy_collection` |
 | PII masking | `captain_get_pii_report`, `captain_delete_pii_report` |
 | Webhooks | `captain_webhook_setup`, `captain_webhook_events` |
 | Captain's public documentation and feedback | `captain_wizard` |
