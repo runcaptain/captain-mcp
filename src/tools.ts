@@ -463,7 +463,8 @@ export function registerCaptainTools(server: McpServer): void {
       title: "Check Captain indexing job status",
       description:
         "Check the status of a Captain indexing job: progress, stage, file counts, per-file results (paginated), " +
-        "credits billed, YouTube mode fallbacks, and the PII report pointer when the job masked PII. " +
+        "credits billed, YouTube mode fallbacks, the PII report pointer when the job masked PII, and while it runs an " +
+        "estimate of the time left (a typical value, or only an upper bound where the typical value is unreliable). " +
         "Status 'processing' means video or audio files are still embedding after the pipeline finished; " +
         "check again in a few minutes (it becomes final within about 30 minutes). The status is the same on every " +
         "files page. The files list can be absent when per-file detail is temporarily unavailable; the status and " +
@@ -505,7 +506,17 @@ export function registerCaptainTools(server: McpServer): void {
         lines.push(`Identity conflicts: ${ic.count} (already indexed with different content; not skipped, not indexed. Re-run with overwrite_existing: true to replace them)`);
         for (const r of Array.isArray(ic.sample) ? ic.sample : []) lines.push(`  - ${r.source_identity}${r.file_name ? ` (${r.file_name})` : ""}`);
       }
-      if (data.estimated_time_remaining_seconds != null) lines.push(`Estimated remaining: ${data.estimated_time_remaining_seconds}s`);
+      const eta = data.eta;
+      if (eta && typeof eta === "object" && eta.remaining_seconds) {
+        // eta.display says which figure holds up for this kind of job: the typical value, or only the bound.
+        const r = eta.remaining_seconds;
+        const s = (v: unknown) => `${Math.round(Number(v))}s`;
+        lines.push(eta.display === "typical"
+          ? `Estimated remaining: about ${s(r.typical)} (90% within ${s(r.p90)}, 99% within ${s(r.p99)})`
+          : `Estimated remaining: within ${s(r.p90)} (99% within ${s(r.p99)})`);
+      } else if (data.estimated_time_remaining_seconds != null) {
+        lines.push(`Estimated remaining: ${data.estimated_time_remaining_seconds}s`);
+      }
       const when = ["created_at", "started_at", "completed_at", "cancelled_at"].filter((k) => data[k]).map((k) => `${k.replace("_at", "")} ${data[k]}`);
       if (when.length) lines.push(`Timeline: ${when.join(", ")}`);
       if (data.error_code || data.error_message) lines.push(`Error: ${[data.error_code, data.error_message].filter(Boolean).join(" — ")}`);
