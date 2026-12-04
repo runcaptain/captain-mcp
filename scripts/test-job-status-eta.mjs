@@ -3,9 +3,9 @@ import test from 'node:test';
 import { registerCaptainTools } from '../dist/tools.js';
 import { runWithConfig } from '../dist/captainClient.js';
 
-// captain_job_status shows the API's eta block: the typical value with both bounds when
-// eta.display is "typical", only the bound when it is "upper_bound", and the old single
-// figure when eta is null.
+// captain_job_status prints the API's typical estimate as "about Ns", from eta.remaining_seconds
+// as a number (current API) or as an object with `typical` (older versions, whose p90, p99, display
+// and model are ignored), and the old single figure when eta is null.
 function jobStatus() {
   const map = new Map();
   registerCaptainTools({ registerTool: (name, definition, handler) => map.set(name, handler) });
@@ -24,17 +24,33 @@ async function text(args) {
 const running = { job_id: 'job_1', status: 'running', estimated_time_remaining_seconds: 12 };
 const remaining = { typical: 12.4, p90: 18.1, p99: 40.2 };
 
-test('typical display prints the typical value with both bounds', async (t) => {
-  respond(t, { ...running, eta: { remaining_seconds: remaining, display: 'typical', model: 'main/serve-v1' } });
+const LINE = /Estimated remaining: about 12s$/m;
+
+test('the flat shape (remaining_seconds is a number) prints the typical value', async (t) => {
+  respond(t, { ...running, eta: { remaining_seconds: 12.4, estimated_completion: '2026-12-03T18:00:12Z' } });
   const out = await text({ job_id: 'job_1' });
-  assert.match(out, /Estimated remaining: about 12s \(90% within 18s, 99% within 40s\)/);
+  assert.match(out, LINE);
+  assert.doesNotMatch(out, /within/);
 });
 
-test('upper_bound display prints only the bounds', async (t) => {
+test('a flat remaining_seconds of 0 still prints the estimate', async (t) => {
+  respond(t, { ...running, estimated_time_remaining_seconds: 0, eta: { remaining_seconds: 0, estimated_completion: '2026-12-03T18:00:00Z' } });
+  const out = await text({ job_id: 'job_1' });
+  assert.match(out, /Estimated remaining: about 0s$/m);
+});
+
+test('the object shape prints the typical value only', async (t) => {
+  respond(t, { ...running, eta: { remaining_seconds: remaining } });
+  const out = await text({ job_id: 'job_1' });
+  assert.match(out, LINE);
+  assert.doesNotMatch(out, /within/);
+});
+
+test('an older response with display "upper_bound" still prints the typical value', async (t) => {
   respond(t, { ...running, eta: { remaining_seconds: remaining, display: 'upper_bound', model: 'main/serve-v1' } });
   const out = await text({ job_id: 'job_1' });
-  assert.match(out, /Estimated remaining: within 18s \(99% within 40s\)/);
-  assert.doesNotMatch(out, /about 12s/);
+  assert.match(out, LINE);
+  assert.doesNotMatch(out, /within/);
 });
 
 test('a null eta keeps the old single figure', async (t) => {

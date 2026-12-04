@@ -464,7 +464,7 @@ export function registerCaptainTools(server: McpServer): void {
       description:
         "Check the status of a Captain indexing job: progress, stage, file counts, per-file results (paginated), " +
         "credits billed, YouTube mode fallbacks, the PII report pointer when the job masked PII, and while it runs an " +
-        "estimate of the time left (a typical value, or only an upper bound where the typical value is unreliable). " +
+        "estimate of the time left (the typical value, in seconds). " +
         "Status 'processing' means video or audio files are still embedding after the pipeline finished; " +
         "check again in a few minutes (it becomes final within about 30 minutes). The status is the same on every " +
         "files page. The files list can be absent when per-file detail is temporarily unavailable; the status and " +
@@ -506,14 +506,12 @@ export function registerCaptainTools(server: McpServer): void {
         lines.push(`Identity conflicts: ${ic.count} (already indexed with different content; not skipped, not indexed. Re-run with overwrite_existing: true to replace them)`);
         for (const r of Array.isArray(ic.sample) ? ic.sample : []) lines.push(`  - ${r.source_identity}${r.file_name ? ` (${r.file_name})` : ""}`);
       }
-      const eta = data.eta;
-      if (eta && typeof eta === "object" && eta.remaining_seconds) {
-        // eta.display says which figure holds up for this kind of job: the typical value, or only the bound.
-        const r = eta.remaining_seconds;
-        const s = (v: unknown) => `${Math.round(Number(v))}s`;
-        lines.push(eta.display === "typical"
-          ? `Estimated remaining: about ${s(r.typical)} (90% within ${s(r.p90)}, 99% within ${s(r.p99)})`
-          : `Estimated remaining: within ${s(r.p90)} (99% within ${s(r.p99)})`);
+      // eta.remaining_seconds is the typical estimate: a number in the current API, an object with
+      // `typical` (plus p90, p99, display, model, all ignored) in older versions.
+      const r = data.eta && typeof data.eta === "object" ? data.eta.remaining_seconds : undefined;
+      const etaSeconds = typeof r === "number" ? r : r && typeof r === "object" ? r.typical : undefined;
+      if (typeof etaSeconds === "number" && Number.isFinite(etaSeconds)) {
+        lines.push(`Estimated remaining: about ${Math.round(Math.max(0, etaSeconds))}s`);
       } else if (data.estimated_time_remaining_seconds != null) {
         lines.push(`Estimated remaining: ${data.estimated_time_remaining_seconds}s`);
       }
