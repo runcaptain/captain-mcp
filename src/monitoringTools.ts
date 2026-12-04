@@ -8,7 +8,7 @@ import { getConfig, captainFetch, textResult, type ToolResult } from "./captainC
 // no query text, file name or person.
 
 export const MONITORING_TOOL_NAMES = [
-  "captain_monitoring_usage", "captain_monitoring_infra", "captain_monitoring_traces", "captain_monitoring_trace",
+  "captain_monitoring_summary", "captain_monitoring_usage", "captain_monitoring_infra", "captain_monitoring_traces", "captain_monitoring_trace",
   "captain_monitoring_alerts", "captain_monitoring_health_report",
 ] as const;
 
@@ -27,6 +27,19 @@ async function read(path: string): Promise<ToolResult> {
 }
 
 export function registerMonitoringTools(server: McpServer): void {
+  server.registerTool(
+    "captain_monitoring_summary",
+    {
+      title: "Install monitoring overview",
+      description:
+        "What the Admin's Monitoring page shows at a glance: Model calls, Indexing, Sync, Services and disks, and Alerts, " +
+        "each with a status (ok, problem or unknown) and the line its card shows, which says what is wrong when the " +
+        "status is problem. Then the numbers in full. Start here, then read usage, infra or traces for detail." + KEY_NOTE,
+      inputSchema: { window: z.enum(["hour", "day", "week"]).optional().describe("hour (default), day or week") },
+    },
+    async ({ window }): Promise<ToolResult> => read(`summary?window=${window ?? "hour"}`),
+  );
+
   server.registerTool(
     "captain_monitoring_usage",
     {

@@ -38,9 +38,9 @@ captain_reconcile_sync captain_rollback_job captain_run_eval captain_save captai
 captain_search_v3_multi captain_set_chunk_metadata captain_set_document_metadata captain_subscribe_sync_webhook
 captain_update_chunk_metadata captain_update_document_metadata captain_update_sync captain_validate_parsing_script
 captain_validate_sync captain_wipe_documents
-captain_monitoring_usage captain_monitoring_infra captain_monitoring_traces captain_monitoring_trace
+captain_monitoring_summary captain_monitoring_usage captain_monitoring_infra captain_monitoring_traces captain_monitoring_trace
 captain_monitoring_alerts captain_monitoring_health_report`.trim().split(/\s+/).sort();
-const BYOC_ONLY = 6;   // the install's monitoring tools (src/monitoringTools.ts)
+const BYOC_ONLY = 7;   // the install's monitoring tools (src/monitoringTools.ts)
 
 const HIDDEN = `
 captain_index_youtube captain_index_instagram captain_index_tiktok captain_index_url captain_index_gdrive
@@ -586,4 +586,13 @@ test("the health report tool takes a date range and sends it as start and end", 
   assert.equal(r.message.result?.isError, true);
   assert.match(textOf(r), /both start and end/);
   assert.equal(stub.requests.length, seen, "half a range reached the API");
+});
+
+test("the summary tool reads the Monitoring page's overview", async () => {
+  const seen = stub.requests.length;
+  const r = await callTool(byoc, "captain_monitoring_summary", { window: "day" });
+  assert.notEqual(r.message.result?.isError, true, textOf(r));
+  const sent = stub.requests.slice(seen).find((q) => q.path === "/v2/install/monitoring/summary");
+  assert.ok(sent, JSON.stringify(stub.requests.slice(seen).map((q) => q.path)));
+  assert.equal(sent.query, "?window=day");
 });
