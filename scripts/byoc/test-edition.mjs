@@ -564,3 +564,26 @@ test("it refuses to start without an API address, or in any other auth mode", as
   assert.equal(await oauth.exited, 1);
   assert.match(oauth.stderr(), /CAPTAIN_MCP_AUTH_MODE must be 'api-key'/);
 });
+
+test("the health report tool takes a date range and sends it as start and end", async () => {
+  const tool = byocTools.find((t) => t.name === "captain_monitoring_health_report");
+  assert.deepEqual(Object.keys(tool.inputSchema.properties).sort(), ["end", "start"]);
+  assert.deepEqual(tool.inputSchema.required ?? [], []);
+  assert.match(tool.description, /31 days back/);
+  let seen = stub.requests.length;
+  let r = await callTool(byoc, "captain_monitoring_health_report", { start: "2026-12-01", end: "2026-12-04T18:00:00Z" });
+  assert.notEqual(r.message.result?.isError, true, textOf(r));
+  const sent = stub.requests.slice(seen).find((q) => q.path === "/v2/install/monitoring/health-report");
+  assert.ok(sent, JSON.stringify(stub.requests.slice(seen).map((q) => q.path)));
+  assert.equal(sent.query, "?start=2026-12-01&end=2026-12-04T18%3A00%3A00Z");
+  // Neither: the report of now, no query.
+  seen = stub.requests.length;
+  r = await callTool(byoc, "captain_monitoring_health_report", {});
+  assert.equal(stub.requests.slice(seen).find((q) => q.path === "/v2/install/monitoring/health-report")?.query, "");
+  // Half a range is refused here, before the API.
+  seen = stub.requests.length;
+  r = await callTool(byoc, "captain_monitoring_health_report", { start: "2026-12-01" });
+  assert.equal(r.message.result?.isError, true);
+  assert.match(textOf(r), /both start and end/);
+  assert.equal(stub.requests.length, seen, "half a range reached the API");
+});

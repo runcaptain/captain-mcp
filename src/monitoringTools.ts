@@ -13,6 +13,12 @@ export const MONITORING_TOOL_NAMES = [
 ] as const;
 
 const PERIOD = z.enum(["hour", "day", "week", "month"]);
+// A health report's date range: what GET /v2/install/monitoring/health-report takes (the API checks it again).
+const RANGE_TIME = z.string().trim().min(1).max(40);
+
+export function rangeQuery(start: string, end: string): string {
+  return `start=${encodeURIComponent(start.trim())}&end=${encodeURIComponent(end.trim())}`;
+}
 const KEY_NOTE = " Needs an API key with the Monitoring permission (an Admin of the install gives it on the API keys page).";
 
 async function read(path: string): Promise<ToolResult> {
@@ -101,9 +107,20 @@ export function registerMonitoringTools(server: McpServer): void {
       description:
         "The install's health report as it would be sent right now: versions, services and pools, workflows, " +
         "requests, model calls, sync, stores, alerts, settings, the last minute's usage, infrastructure and where time " +
-        "went in the last hour. Allow-listed numbers and words only. Builds it only: nothing is sent or recorded." + KEY_NOTE,
-      inputSchema: {},
+        "went in the last hour. With start and end (both or neither) it also holds `period`: searches and indexing " +
+        "requests, pages indexed, failures by kind, model calls and estimated spend, and alerts opened, summed over " +
+        "that date range. The range may reach 31 days back and end no later than now. Allow-listed numbers and words " +
+        "only. Builds it only: nothing is sent or recorded." + KEY_NOTE,
+      inputSchema: {
+        start: RANGE_TIME.optional().describe("Start of the date range: 2026-12-01, 2026-12-01T08:00:00Z, or seconds since 1970. Send with end."),
+        end: RANGE_TIME.optional().describe("End of the date range, up to now. Send with start."),
+      },
     },
-    async (): Promise<ToolResult> => read("health-report"),
+    async ({ start, end }): Promise<ToolResult> => {
+      if ((start === undefined) !== (end === undefined)) {
+        return { ...textResult("Send both start and end, or neither for a report of now."), isError: true } as ToolResult;
+      }
+      return read(start === undefined ? "health-report" : `health-report?${rangeQuery(start, end!)}`);
+    },
   );
 }
