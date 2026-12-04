@@ -464,7 +464,7 @@ export function registerCaptainTools(server: McpServer): void {
       description:
         "Check the status of a Captain indexing job: progress, stage, file counts, per-file results (paginated), " +
         "credits billed, YouTube mode fallbacks, the PII report pointer when the job masked PII, and while it runs an " +
-        "estimate of the time left (a typical value, or only an upper bound where the typical value is unreliable). " +
+        "estimate of the time left (a typical value, with the times 90% and 99% of similar jobs finish within). " +
         "Status 'processing' means video or audio files are still embedding after the pipeline finished; " +
         "check again in a few minutes (it becomes final within about 30 minutes). The status is the same on every " +
         "files page. The files list can be absent when per-file detail is temporarily unavailable; the status and " +
