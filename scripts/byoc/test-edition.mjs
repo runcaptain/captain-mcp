@@ -37,7 +37,10 @@ captain_list_queries captain_list_syncs captain_parse_document captain_parse_spr
 captain_reconcile_sync captain_rollback_job captain_run_eval captain_save captain_search captain_search_v3
 captain_search_v3_multi captain_set_chunk_metadata captain_set_document_metadata captain_subscribe_sync_webhook
 captain_update_chunk_metadata captain_update_document_metadata captain_update_sync captain_validate_parsing_script
-captain_validate_sync captain_wipe_documents`.trim().split(/\s+/).sort();
+captain_validate_sync captain_wipe_documents
+captain_monitoring_usage captain_monitoring_infra captain_monitoring_traces captain_monitoring_trace
+captain_monitoring_alerts captain_monitoring_health_report`.trim().split(/\s+/).sort();
+const BYOC_ONLY = 6;   // the install's monitoring tools (src/monitoringTools.ts)
 
 const HIDDEN = `
 captain_index_youtube captain_index_instagram captain_index_tiktok captain_index_url captain_index_gdrive
@@ -217,7 +220,7 @@ test("the copy of the API's cut list is the one this test pins", () => {
 
 test("the tool list is exactly the allowed set, and the advertised count matches it", async () => {
   assert.deepEqual(byocTools.map((t) => t.name).sort(), ALLOWED);
-  assert.equal(ALLOWED.length, HOSTED_TOOL_COUNT - HIDDEN.length);
+  assert.equal(ALLOWED.length, HOSTED_TOOL_COUNT - HIDDEN.length + BYOC_ONLY);
   const health = await (await fetch(`${byoc.url}/health`)).json();
   assert.equal(health.status, "healthy");
   assert.equal(health.tools, byocTools.length);
@@ -243,7 +246,8 @@ test("no tool that stays describes a cut feature", () => {
   const changed = [];
   for (const tool of byocTools) {
     const cut = cutWordingFor(tool.name);
-    const before = new Map(descriptionsOf(hostedTools.find((t) => t.name === tool.name)));
+    const hosted = hostedTools.find((t) => t.name === tool.name);   // none for this edition's own tools
+    const before = new Map(hosted ? descriptionsOf(hosted) : []);
     for (const [where, text] of descriptionsOf(tool)) {
       assert.ok(!cut.test(text), `${tool.name} ${where} names a cut feature: ${text}`);
       assert.ok(text.trim().length > 0, `${tool.name} ${where} is empty`);

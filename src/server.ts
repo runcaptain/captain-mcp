@@ -14,6 +14,7 @@ import { registerDocumentTools } from "./documentTools.js";
 import { registerJobTools } from "./jobTools.js";
 import { registerWebhookTools, WEBHOOK_TOOL_NAMES } from "./webhookTools.js";
 import { registerParseTools } from "./parseTools.js";
+import { registerMonitoringTools, MONITORING_TOOL_NAMES } from "./monitoringTools.js";
 import { applyByocEdition, HIDDEN_TOOLS, isByoc, rewordToolList } from "./edition.js";
 
 export const VERSION = "0.9.0";
@@ -21,7 +22,8 @@ export const VERSION = "0.9.0";
 export const TOOL_COUNT = 83;
 /** Tools this process advertises: the customer-cloud edition leaves some out (edition.ts). */
 export function toolCount(): number {
-  return isByoc() ? TOOL_COUNT - Object.keys(HIDDEN_TOOLS).length : TOOL_COUNT;
+  // The customer-cloud edition also has its own tools (the install's monitoring).
+  return isByoc() ? TOOL_COUNT - Object.keys(HIDDEN_TOOLS).length + MONITORING_TOOL_NAMES.length : TOOL_COUNT;
 }
 
 /**
@@ -82,6 +84,7 @@ export function buildServer(): McpServer {
   registerJobTools(server);
   registerWebhookTools(server);
   registerParseTools(server);
+  if (isByoc()) registerMonitoringTools(server);
   if (isByoc()) rewordToolList(server);
   return server;
 }
