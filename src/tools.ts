@@ -508,12 +508,10 @@ export function registerCaptainTools(server: McpServer): void {
       }
       const eta = data.eta;
       if (eta && typeof eta === "object" && eta.remaining_seconds) {
-        // eta.display says which figure holds up for this kind of job: the typical value, or only the bound.
+        // Always the typical value with both bounds. Older API versions also sent eta.display; it is ignored.
         const r = eta.remaining_seconds;
         const s = (v: unknown) => `${Math.round(Number(v))}s`;
-        lines.push(eta.display === "typical"
-          ? `Estimated remaining: about ${s(r.typical)} (90% within ${s(r.p90)}, 99% within ${s(r.p99)})`
-          : `Estimated remaining: within ${s(r.p90)} (99% within ${s(r.p99)})`);
+        lines.push(`Estimated remaining: about ${s(r.typical)} (90% within ${s(r.p90)}, 99% within ${s(r.p99)})`);
       } else if (data.estimated_time_remaining_seconds != null) {
         lines.push(`Estimated remaining: ${data.estimated_time_remaining_seconds}s`);
       }
