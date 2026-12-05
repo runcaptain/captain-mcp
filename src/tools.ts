@@ -6,6 +6,7 @@ import { getConfig, captainFetch, captainUploadFiles, textResult, jobStartedResp
 import { RerankOptionsSchema } from "./chunkTools.js";
 import { validateInlineFile, INLINE_BASE64_SOFT_LIMIT_BYTES } from "./inlineFileValidation.js";
 import { processingTypeEnum, type ProcessingType } from "./processingType.js";
+import { etaLine } from "./etaCountdown.js";
 
 const log = (msg: string) => process.stderr.write(`[captain-mcp] ${msg}\n`);
 
@@ -464,7 +465,7 @@ export function registerCaptainTools(server: McpServer): void {
       description:
         "Check the status of a Captain indexing job: progress, stage, file counts, per-file results (paginated), " +
         "credits billed, YouTube mode fallbacks, the PII report pointer when the job masked PII, and while it runs an " +
-        "estimate of the time left (the typical value, in seconds). " +
+        "estimate of the time left: about N seconds (it only counts down between checks), \"estimating\" before the job has listed its files, or \"taking longer than usual\" once it has run longer than nine in ten similar jobs. " +
         "Status 'processing' means video or audio files are still embedding after the pipeline finished; " +
         "check again in a few minutes (it becomes final within about 30 minutes). The status is the same on every " +
         "files page. The files list can be absent when per-file detail is temporarily unavailable; the status and " +
@@ -506,15 +507,9 @@ export function registerCaptainTools(server: McpServer): void {
         lines.push(`Identity conflicts: ${ic.count} (already indexed with different content; not skipped, not indexed. Re-run with overwrite_existing: true to replace them)`);
         for (const r of Array.isArray(ic.sample) ? ic.sample : []) lines.push(`  - ${r.source_identity}${r.file_name ? ` (${r.file_name})` : ""}`);
       }
-      // eta.remaining_seconds is the typical estimate: a number in the current API, an object with
-      // `typical` (plus p90, p99, display, model, all ignored) in older versions.
-      const r = data.eta && typeof data.eta === "object" ? data.eta.remaining_seconds : undefined;
-      const etaSeconds = typeof r === "number" ? r : r && typeof r === "object" ? r.typical : undefined;
-      if (typeof etaSeconds === "number" && Number.isFinite(etaSeconds)) {
-        lines.push(`Estimated remaining: about ${Math.round(Math.max(0, etaSeconds))}s`);
-      } else if (data.estimated_time_remaining_seconds != null) {
-        lines.push(`Estimated remaining: ${data.estimated_time_remaining_seconds}s`);
-      }
+      // Estimating / about Ns (a countdown that never goes up) / taking longer than usual.
+      const etaText = etaLine(config.apiKey, params.job_id, data);
+      if (etaText) lines.push(etaText);
       const when = ["created_at", "started_at", "completed_at", "cancelled_at"].filter((k) => data[k]).map((k) => `${k.replace("_at", "")} ${data[k]}`);
       if (when.length) lines.push(`Timeline: ${when.join(", ")}`);
       if (data.error_code || data.error_message) lines.push(`Error: ${[data.error_code, data.error_message].filter(Boolean).join(" — ")}`);
