@@ -25,8 +25,9 @@ Exposes 19 tools:
 - `captain_save` — save a short note (decision, gotcha, bug repro, design constraint) to a per-project collection with a timestamped, slugified filename. Auto-creates the collection on first use.
 - `captain_find` — semantic search over saved notes, with timestamps surfaced so stale notes are obvious.
 
-**Storage syncs (11):**
+**Storage and feed syncs (12):**
 - `captain_create_s3_sync`, `captain_create_r2_sync`, `captain_create_supabase_sync`, `captain_create_backblaze_sync`, `captain_create_azure_sync`, `captain_create_gcs_sync` — create a sync that keeps a collection continuously up to date with a cloud-storage bucket (initial backfill + scheduled/event/on-demand updates).
+- `captain_create_rss_sync` — register an RSS or Atom feed against a collection. Captain polls it on a schedule (default every 15 min), fetches full article text where the feed only has a summary, dedupes items on canonical URL or GUID, and indexes each item with `title`, `author`, `link`, `published_at` and `first_seen_at` metadata. Managed with the sync tools below; `captain_reconcile_sync` polls now.
 - `captain_list_syncs`, `captain_get_sync`, `captain_update_sync`, `captain_delete_sync` — manage existing syncs (scope, schedule, deletion policy, pause/resume; delete is a soft-delete that retains indexed docs).
 - `captain_reconcile_sync` — run an on-demand diff-and-index now; returns counts of added/modified/removed.
 - `captain_validate_sync` — dry-run a sync's credentials and bucket before creating it.
@@ -59,7 +60,7 @@ Exposes 19 tools:
 **Integration wizard (1):**
 - `captain_wizard` — writes Captain into a codebase, using Captain's own agent docs (`llms.txt`) as the source of truth for the current API surface. On first use it asks the user's permission to send routine, de-identified feedback about the integration to Captain's public feedback endpoint (no key, no code, no personal data).
 
-> The hosted server (see below) also adds more indexing sources (Dropbox, Supabase, Backblaze, SharePoint, OneDrive, Google Drive, Confluence, Instagram, TikTok), storage syncs, v3 search, chunk-level tools, query history, `captain_eval`, the Evaluation API, job webhooks and the Parse API, 83 tools total.
+> The hosted server (see below) also adds more indexing sources (Dropbox, Supabase, Backblaze, SharePoint, OneDrive, Google Drive, Confluence, Instagram, TikTok), storage syncs, v3 search, chunk-level tools, query history, `captain_eval`, the Evaluation API, job webhooks and the Parse API, 84 tools total.
 
 **Advanced search (`captain_search_v3`).** Every retrieval lever is a request parameter, not a re-index, so they can be tuned against a question set with `captain_eval`:
 - `semantic_ratio` — blends the two retrieval legs, keyword (BM25) and semantic (dense vector). `0.0` is keyword only and fastest (it skips embedding the query), `1.0` is semantic only, `0.5` is the default. Lower it for corpora full of exact strings (part numbers, error codes); raise it when callers paraphrase.

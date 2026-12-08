@@ -63,6 +63,7 @@ function buildCommonBody(params: {
 
 // Render a created/updated sync object into a readable summary.
 function summarizeSync(s: any): string {
+  if (s.storage_type === "rss") return summarizeRssSync(s);
   const lines = [
     `Sync ID: ${s.sync_id}`,
     `Collection: ${s.collection_name}`,
@@ -77,6 +78,37 @@ function summarizeSync(s: any): string {
   if (s.last_backfill_job_id) lines.push(`Backfill job: ${s.last_backfill_job_id}`);
   if (s.last_sync_error) lines.push(`Last error: ${s.last_sync_error}`);
   return lines.join("\n");
+}
+
+// RSS syncs have a feed instead of a bucket, and report what the last poll found.
+function summarizeRssSync(s: any): string {
+  const lines = [
+    `Sync ID: ${s.sync_id}`,
+    `Collection: ${s.collection_name}`,
+    `Feed: ${s.feed_url}${s.feed_title ? ` (${s.feed_title})` : ""}`,
+    `Status: ${s.status ?? "unknown"}${s.sync_state ? ` (${s.sync_state})` : ""}`,
+    `Environment: ${s.environment ?? "unknown"}`,
+    `Full text: ${s.fetch_full_text ?? "auto"}`,
+  ];
+  if (s.sync_interval_minutes != null) lines.push(`Interval: every ${s.sync_interval_minutes} min`);
+  else lines.push(`Interval: manual (on-demand only)`);
+  if (s.last_poll) lines.push(`Last poll: ${summarizePoll(s.last_poll)}`);
+  if (s.last_sync_error) lines.push(`Last error: ${s.last_sync_error}`);
+  return lines.join("\n");
+}
+
+function summarizePoll(p: any): string {
+  const parts = [
+    `${p.at ?? "?"}, HTTP ${p.http_status ?? "?"}`,
+    `new ${p.items_new ?? 0}`,
+    `updated ${p.items_updated ?? 0}`,
+    `unchanged ${p.items_unchanged ?? 0}`,
+  ];
+  if (p.items_retried) parts.push(`retried ${p.items_retried}`);
+  if (p.items_deferred) parts.push(`deferred to next poll ${p.items_deferred}`);
+  if (p.items_failed) parts.push(`failed ${p.items_failed}`);
+  if (p.job_id) parts.push(`job ${p.job_id}`);
+  return parts.join(", ");
 }
 
 /**
@@ -332,6 +364,48 @@ export function registerSyncTools(server: McpServer): void {
     },
   );
 
+  // ── captain_create_rss_sync ─────────────────────────────────
+  server.registerTool(
+    "captain_create_rss_sync",
+    {
+      title: "Create an RSS feed sync",
+      description:
+        "Register an RSS or Atom feed against a Captain collection. Captain polls the feed on a schedule, fetches the full " +
+        "article where the feed only carries a summary, dedupes items on canonical URL or GUID, and indexes each item as a " +
+        "document with metadata title, author, link, guid, published_at and first_seen_at (Unix seconds, never rewritten), " +
+        "feed_url, feed_title, sync_id and full_text. One sync per feed; call once per feed. A site URL that advertises a feed " +
+        "is resolved to that feed. The first poll starts right away. Manage it with the sync tools (list, get, update, " +
+        "delete, and reconcile to poll now). Items that leave the feed stay indexed.",
+      inputSchema: {
+        collection: z.string().describe("Destination collection name"),
+        feed_url: z.string().url().describe("RSS or Atom feed URL, or a web page that advertises one"),
+        fetch_full_text: z
+          .enum(["auto", "always", "never"])
+          .optional()
+          .describe(
+            "'auto' (default) fetches the article page when the feed carries only a summary; 'always' fetches every item; 'never' indexes the feed text only.",
+          ),
+        custom_metadata: customMetadata
+          .optional()
+          .describe("Metadata stamped on every item from this feed. Item fields win on a key collision."),
+        sync_interval_minutes: syncInterval
+          .nullable()
+          .optional()
+          .describe("Poll cadence in minutes. Default 15, minimum 5 (lower values are raised to 5). null = poll only on demand."),
+      },
+    },
+    async (params): Promise<ToolResult> => {
+      const config = getConfig();
+      const body: Record<string, unknown> = { feed_url: params.feed_url };
+      if (params.fetch_full_text) body.fetch_full_text = params.fetch_full_text;
+      if (params.custom_metadata) body.custom_metadata = params.custom_metadata;
+      if (params.sync_interval_minutes !== undefined) body.sync_interval_minutes = params.sync_interval_minutes;
+      log(`Creating RSS sync for '${params.feed_url}' → '${params.collection}'`);
+      const data = await captainFetch(config, `collections/${enc(params.collection)}/sync/rss`, { method: "POST", body });
+      return textResult(`RSS sync created; the first poll has started.\n\n${summarizeSync(data)}`);
+    },
+  );
+
   // ── captain_validate_sync ───────────────────────────────────
   server.registerTool(
     "captain_validate_sync",
@@ -471,7 +545,8 @@ export function registerSyncTools(server: McpServer): void {
       title: "Reconcile a Captain sync now",
       description:
         "Trigger an on-demand sync: list the bucket, diff it against Captain's indexed state, index added/modified " +
-        "objects, and apply the deletion policy to removed ones. Returns counts of what changed.",
+        "objects, and apply the deletion policy to removed ones. For an RSS sync, poll the feed now: added counts new " +
+        "items, modified counts updated and retried items, removed is always 0. Returns counts of what changed.",
       inputSchema: {
         sync_id: z.string().describe("The sync id to reconcile"),
       },
@@ -487,6 +562,7 @@ export function registerSyncTools(server: McpServer): void {
       ];
       if (data.deleted_documents != null) lines.push(`Documents deleted: ${data.deleted_documents}`);
       if (data.deletions_withheld) lines.push(`Deletions withheld (another connector still references the file): ${data.deletions_withheld}`);
+      if (data.poll) lines.push(`RSS poll: ${summarizePoll(data.poll)}`);
       return textResult(lines.join("\n"));
     },
   );

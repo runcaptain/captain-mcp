@@ -15,9 +15,9 @@ import { registerJobTools } from "./jobTools.js";
 import { registerWebhookTools, WEBHOOK_TOOL_NAMES } from "./webhookTools.js";
 import { registerParseTools } from "./parseTools.js";
 
-export const VERSION = "0.9.0";
+export const VERSION = "0.10.0";
 /** Actual number of tools registered by buildServer() — verified against the registry. */
-export const TOOL_COUNT = 83;
+export const TOOL_COUNT = 84;
 
 /**
  * Build a fully-configured MCP server with every Captain tool registered.
