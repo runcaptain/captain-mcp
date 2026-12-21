@@ -35,6 +35,23 @@ function mimeForPath(path: string): string {
   return MIME_BY_EXT[extname(path).toLowerCase()] || "application/octet-stream";
 }
 
+// The filename for a file fetched from a URL. A URL path is percent-encoded
+// ("Q3%20Report.pdf"), so it is decoded to the name the file really has: the
+// same name a `paths` upload of that file gets, which skip_existing and
+// replace-by-filename match on. basename runs again after decoding so an
+// encoded slash cannot add a folder, and a name that is not valid
+// percent-encoding ("100%.pdf") is kept as it is.
+function filenameFromUrl(url: string): string {
+  const encoded = basename(new URL(url).pathname);
+  let name = encoded;
+  try {
+    name = basename(decodeURIComponent(encoded));
+  } catch {
+    // URIError: not valid percent-encoding, so it was never encoded.
+  }
+  return name || "download";
+}
+
 const metadataValue = z.union([z.string(), z.number(), z.boolean()]);
 
 // Metadata per file for captain_index_file (POST /v2/collections/{c}/index/file,
@@ -819,8 +836,7 @@ export function registerCaptainTools(server: McpServer): void {
       for (const u of params.urls || []) {
         const resp = await fetch(u);
         if (!resp.ok) throw new Error(`Failed to fetch ${u}: ${resp.status}`);
-        const name = basename(new URL(u).pathname) || "download";
-        append(await resp.arrayBuffer(), name);
+        append(await resp.arrayBuffer(), filenameFromUrl(u));
         label.push(u);
       }
       // Local paths (stdio/local only)
